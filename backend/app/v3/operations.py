@@ -7,10 +7,11 @@ from .models import Job,Replica,WorkerPulse,MetricBucket,AlertState
 
 
 # 查询限定租户并验证管理员；任务租约反映执行权，进程心跳反映执行器是否存活。
-def snapshot(domain,tenant,user,*,worker_stale_seconds=60):
+def snapshot(domain,tenant,user,*,worker_stale_seconds=60,permission='system.manage',permission_gate=None):
     now=time.time()
     with domain.db.transaction(tenant,shared=True) as s:
-        domain.admin(s,tenant,user)
+        domain.require_permission(s,tenant,user,permission)
+        if permission_gate is not None: permission_gate(s)
         jobs=dict(s.execute(select(Job.state,func.count()).where(Job.tenant_id==tenant).group_by(Job.state)).all())
         bindings=dict(s.execute(select(Replica.state,func.count()).where(Replica.tenant_id==tenant).group_by(Replica.state)).all())
         expired=s.scalar(select(func.count()).select_from(Job).where(Job.tenant_id==tenant,Job.state=='running',Job.lease_until<now))

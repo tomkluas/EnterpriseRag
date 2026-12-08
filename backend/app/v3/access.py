@@ -4,7 +4,7 @@
 """当前租户内的组织结构与角色权限管理。"""
 import hashlib
 from sqlalchemy import select, delete
-from .models import Tenant, User, Role, UserRole, OrganizationUnit, Space, Document
+from .models import Tenant, User, Role, UserRole, OrganizationUnit, Space, Document, ChatProject
 
 PERMISSIONS = {
     'knowledge.read': ('阅读知识资料','阅读获得角色授权的资料并提问'),
@@ -14,6 +14,7 @@ PERMISSIONS = {
     'roles.manage': ('管理角色','维护角色及其系统操作权限'),
     'organization.manage': ('管理组织','维护公司的组织架构'),
     'traces.view': ('问答审计','查看本公司所有成员的问答结果、反馈和处理明细'),
+    'logs.view': ('运行日志','查看当前服务日志并使用只读智能排障；日志可能包含服务级信息'),
     'system.manage': ('系统管理','维护企业信息、知识服务、任务与操作记录'),
 }
 BUILTINS = {
@@ -212,6 +213,14 @@ class AccessManagement:
                 space=spaces.get(doc.space_id)
                 references.append({'type':'document','id':doc.id,'name':doc.name,'space_id':doc.space_id,'space_name':space.name if space else doc.space_id,
                     'withdrawn':doc.withdrawn,'location':f'知识资料 → {space.name if space else doc.space_id} → {doc.name} → 角色授权','rules':rules})
+        for project in s.scalars(select(ChatProject).filter_by(tenant_id=tenant).order_by(ChatProject.id)):
+            rules=[label for field,label in (('role_ids','使用项目'),('refund_role_ids','查询退款'),
+                ('refund_reason_role_ids','查看退款原因')) if id in project.config[field]]
+            rules.extend(label for field,label in (('code','查看项目代码'),('web','使用公开搜索'),('operations','查看运行日志'))
+                if id in (project.config.get(field) or {}).get('role_ids', ()))
+            if rules:
+                references.append({'type':'project','id':project.id,'name':project.config['name'],
+                    'location':f'项目配置接口 /api/v3/admin/projects/{project.id}','rules':rules})
         return references
 
     # 按公司读取部门树的扁平记录，前端再组织层级；此目录本身不赋予资料访问权。

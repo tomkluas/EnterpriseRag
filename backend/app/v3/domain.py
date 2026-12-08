@@ -127,6 +127,17 @@ class Domain(AccessManagement):
             s.add(row); self.audit(s,tenant,user,'space.create',row.id)
             return row.id
 
+    def rename_space(self,tenant,user,space_id,name):
+        name=name.strip()
+        if not name: raise DomainError('知识库名称不能为空',400)
+        with self.db.transaction(tenant) as s:
+            space=one(s,Space,tenant,space_id)
+            self.manage_space(s,tenant,user,space)
+            if space.name!=name:
+                space.name=name
+                self.audit(s,tenant,user,'space.rename',space_id)
+            return {'id':space_id,'name':space.name}
+
     # 维护者可发现需要管理的知识库，普通成员仅发现角色规则或已发布资料授予的知识库。
     def list_spaces(self,tenant,user):
         with self.db.transaction(tenant,shared=True) as s:
@@ -619,9 +630,13 @@ class Domain(AccessManagement):
             job.next_run=time.time()+min(300,2**job.failures); job.lease_until=0
 
     # 按租户与成员建立独立会话，后续消息只能归属于该会话所有者。
-    def create_conversation(self,tenant,user):
+    def create_conversation(self,tenant,user,project_id=''):
         with self.db.transaction(tenant) as s:
-            self.user(s,tenant,user); row=Conversation(id=uid(),tenant_id=tenant,owner=user); s.add(row)
+            self.user(s,tenant,user)
+            if project_id:
+                from .projects import project_access
+                project_access(self,s,tenant,user,project_id)
+            row=Conversation(id=uid(),tenant_id=tenant,owner=user,project_id=project_id); s.add(row)
             self.audit(s,tenant,user,'conversation.create',row.id)
             return row.id
 
@@ -646,6 +661,10 @@ class Domain(AccessManagement):
             result=[]
             for conversation,query in s.execute(select(Conversation,first_question)
                     .where(Conversation.tenant_id==tenant,Conversation.owner==user,Conversation.archived.is_(False))):
+                if conversation.project_id:
+                    from .projects import project_access
+                    try: project_access(self,s,tenant,user,conversation.project_id)
+                    except DomainError: continue
                 item=dump(conversation)
                 if item['title'] in ('新会话','') and query:
                     title=' '.join(query.split())
@@ -659,13 +678,21 @@ class Domain(AccessManagement):
             self.user(s,tenant,user); conv=one(s,Conversation,tenant,conversation_id)
             if conv.owner!=user: raise DomainError('不能访问他人会话',403)
             if conv.archived:raise DomainError('会话已删除',404)
+            if conv.project_id:
+                from .projects import project_access, can_read_project_message, public_source
+                project_access(self,s,tenant,user,conv.project_id)
             result=[]
             for message in sorted(rows(s,Message,tenant,conversation_id=conversation_id),key=lambda m:m.created_at):
                 item=dump(message)
                 # 不仅复查本轮证据，也检查生成时使用的历史依赖，防止通过旧回答绕过撤权。
-                if any(not self.allowed(s,tenant,user,one(s,Document,tenant,e['document_id'])) for e in message.evidence+message.dependencies):
+                if conv.project_id:
+                    allowed=can_read_project_message(self,s,tenant,user,message)
+                else:
+                    allowed=all(self.allowed(s,tenant,user,one(s,Document,tenant,e['document_id'])) for e in message.evidence+message.dependencies)
+                if not allowed:
                     item['answer']='相关资料权限已变化，回答已隐藏'; item['evidence']=[]; item['state']='restricted'
                 if not internal:
+                    if conv.project_id: item['evidence']=[public_source(entry) for entry in item['evidence']]
                     item.pop('dependencies',None)
                     item.pop('trace',None)
                 result.append(item)

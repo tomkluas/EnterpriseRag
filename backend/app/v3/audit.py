@@ -1,10 +1,12 @@
 """操作记录的分页查询；名称补充与筛选均在当前租户内完成。"""
 from sqlalchemy import select, func, case, or_, literal
-from .models import Audit, Document, Version, Space, BackendInstance
+from .models import Audit, Document, Version, Space, BackendInstance, CodeProject
 
 
 ACTION_NAMES = {
-    'space.create':'新建知识库','space.grant':'修改知识库授权','document.receive':'上传文件或新版本',
+    'logs.view':'查看运行日志','logs.analyze':'运行只读智能排障',
+    'space.create':'新建知识库','space.rename':'知识库改名','space.grant':'修改知识库授权','document.receive':'上传文件或新版本',
+    'code_project.save':'保存代码项目','code_project.delete':'删除代码项目',
     'document.publish':'发布资料','document.withdraw':'撤回资料','document.grant':'修改资料授权',
     'document.download':'下载原件','version.cancel':'取消失败草稿','backend.register':'登记知识服务',
     'backend.accept_validation':'导入底座验证结果','backend.prepare':'准备底座切换','backend.activate':'切换知识底座',
@@ -31,6 +33,7 @@ def list_audit(domain, tenant, user, *, page=1, page_size=20, query='', category
             (Audit.action.startswith('version.'),name(Version,'filename')),
             (Audit.action.startswith('document.'),name(Document,'name')),
             (or_(Audit.action.startswith('space.'),Audit.action.in_(['backend.activate','backend.prepare'])),name(Space,'name')),
+            (Audit.action.startswith('code_project.'),name(CodeProject,'name')),
             (Audit.action.startswith('backend.'),name(BackendInstance,'provider')),
             (Audit.action.startswith('conversation.'),literal('个人会话')),
             (or_(Audit.action.startswith('message.'),Audit.action=='trace.view'),literal('问答消息')),

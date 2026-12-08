@@ -203,6 +203,23 @@ class BackendSwitch(Base):
 
 
 # 属于单个成员的会话容器；个人历史接口不会因同租户或管理员身份自动共享。
+class ChatProject(Base):
+    __tablename__ = 'v3_chat_projects'
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class CodeProject(Base):
+    __tablename__ = 'v3_code_projects'
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(180))
+    config: Mapped[dict] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+
+
 class Conversation(Base):
     __tablename__ = 'v3_conversations'
     id: Mapped[str] = mapped_column(String(64),primary_key=True)  # 记录唯一标识
@@ -210,6 +227,7 @@ class Conversation(Base):
     owner: Mapped[str] = mapped_column(String(128))  # 所属成员账号
     title: Mapped[str] = mapped_column(String(180),default='新会话')  # 会话标题
     archived: Mapped[bool] = mapped_column(Boolean,default=False)  # 个人删除后隐藏，保留独立审计记录
+    project_id: Mapped[str] = mapped_column(String(64), default='')
 
 
 # 问题、回答、来源与历史依赖快照；查看和继续对话时仍需按当前权限复查。
@@ -228,6 +246,7 @@ class Message(Base):
     dependencies: Mapped[list] = mapped_column(JSON,default=list)  # 本回答依赖的历史资料标识；引用较少也不能遗漏历史内容的权限检查
     feedback: Mapped[str] = mapped_column(Text,default='')  # 成员对回答的反馈
     trace: Mapped[dict] = mapped_column(JSON,default=dict)  # 各处理阶段耗时、结果和安全失败说明，不保存完整模型请求或服务密钥
+    project_id: Mapped[str] = mapped_column(String(64), default='')
     created_at: Mapped[float] = mapped_column(Float,default=time.time)  # 创建时间，Unix 秒
 
 

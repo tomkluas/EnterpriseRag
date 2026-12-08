@@ -44,8 +44,8 @@ class Database:
                 'v3_tenants':{'name':"VARCHAR(180) NOT NULL DEFAULT '企业'",'active':'BOOLEAN NOT NULL DEFAULT TRUE','access_version':'INTEGER NOT NULL DEFAULT 0'},
                 'v3_users':{'display_name':"VARCHAR(128) NOT NULL DEFAULT ''",'org_unit_id':"VARCHAR(64) NOT NULL DEFAULT ''"},
                 'v3_documents':{'inherit_permissions':'BOOLEAN NOT NULL DEFAULT TRUE'},
-                'v3_conversations':{'archived':'BOOLEAN NOT NULL DEFAULT FALSE'},
-                'v3_messages':{'space_id':"VARCHAR(64) NOT NULL DEFAULT ''"},
+                'v3_conversations':{'archived':'BOOLEAN NOT NULL DEFAULT FALSE','project_id':"VARCHAR(64) NOT NULL DEFAULT ''"},
+                'v3_messages':{'space_id':"VARCHAR(64) NOT NULL DEFAULT ''",'project_id':"VARCHAR(64) NOT NULL DEFAULT ''"},
             }
             for table,fields in additions.items():
                 present={column['name'] for column in inspect(connection).get_columns(table)}
@@ -80,6 +80,18 @@ class Database:
                 connection.execute(text('INSERT INTO v3_schema_versions (version) VALUES (2)'))
             if not connection.scalar(text('SELECT version FROM v3_schema_versions WHERE version=3')):
                 connection.execute(text('INSERT INTO v3_schema_versions (version) VALUES (3)'))
+            if not connection.scalar(text('SELECT version FROM v3_schema_versions WHERE version=4')):
+                # 只给内置管理员补充新能力，自定义角色由管理员显式分配。
+                from .models import Role
+                from .access import stable_id
+                with Session(bind=connection) as session:
+                    for role in session.scalars(select(Role).where(Role.builtin.is_(True),Role.code=='admin')):
+                        if role.id==stable_id(role.tenant_id,'builtin:admin') and 'logs.view' not in role.permissions:
+                            role.permissions=[*role.permissions,'logs.view']
+                    session.flush()
+                connection.execute(text('INSERT INTO v3_schema_versions (version) VALUES (4)'))
+            if not connection.scalar(text('SELECT version FROM v3_schema_versions WHERE version=5')):
+                connection.execute(text('INSERT INTO v3_schema_versions (version) VALUES (5)'))
             if validate is not None:
                 # 校验仍在外层事务内，校验失败不能留下已提交的半成品迁移。
                 with Session(bind=connection) as session:validate(session)
@@ -116,16 +128,26 @@ class Database:
             except Exception:
                 pass
             else:
-                await asyncio.to_thread(manager.__exit__,type(error),error,error.__traceback__)
+                await _exit_transaction(manager,type(error),error,error.__traceback__)
             raise
         try:
             yield session
         except BaseException as error:
             # 把业务异常原样传给同步事务，取消也按异常处理，不能误提交未完成业务。
-            await asyncio.to_thread(manager.__exit__,type(error),error,error.__traceback__)
+            await _exit_transaction(manager,type(error),error,error.__traceback__)
             raise
         else:
-            await asyncio.to_thread(manager.__exit__,None,None,None)
+            await _exit_transaction(manager,None,None,None)
+
+
+async def _exit_transaction(manager, *args):
+    # 等待提交或回滚实际结束，再让上层读取状态或写入取消结果。
+    exiting=asyncio.create_task(asyncio.to_thread(manager.__exit__,*args))
+    try:
+        await asyncio.shield(exiting)
+    except asyncio.CancelledError:
+        await exiting
+        raise
 
 
 # 正式数据库不使用进程内测试锁；保留相同上下文管理接口。

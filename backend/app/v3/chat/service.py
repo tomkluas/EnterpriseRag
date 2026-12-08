@@ -36,9 +36,10 @@ class ChatService:
             raise RetrievalChanged('资料版本或底座已切换，请重新提问')
 
     # 按底座实例和物理集合分组，并限制并发和单批绑定数，避免混用不同集合的授权范围。
-    async def retrieve(self,tenant,user,space_id,query,*,authorization_scope=None,dependencies=()):
+    async def retrieve(self,tenant,user,space_id,query,*,authorization_scope=None,dependencies=(),project_check=None):
         scope=await asyncio.to_thread(self.domain.scope,tenant,user,space_id)
         async with self.db.atransaction(tenant,shared=True) as s:
+            if project_check is not None: project_check(s)
             self.check(s,tenant,user,space_id,authorization_scope or scope,[],dependencies=dependencies)
         groups=defaultdict(list)
         for binding in scope.bindings: groups[(binding.instance_id,binding.collection_id)].append(binding)
@@ -53,6 +54,7 @@ class ChatService:
                 @asynccontextmanager
                 async def retrieval_gate():
                     async with self.db.atransaction(tenant,shared=True) as s:
+                        if project_check is not None: project_check(s)
                         self.check(s,tenant,user,space_id,authorization_scope or scope,[],dependencies=dependencies)
                         if not self.domain.backend_usable(one(s,BackendInstance,tenant,instance_id)):
                             raise DomainError('底座尚未完成当前环境的验证',503)
@@ -131,6 +133,7 @@ class ChatService:
             # 先保存 processing 消息，即使后续模型失败，也能追踪这次提问的状态。
             if conv.owner!=user: raise DomainError('不能访问他人会话',403)
             if conv.archived:raise DomainError('会话已删除',404)
+            if conv.project_id:raise DomainError('请使用项目问答入口',400)
             s.add(Message(id=message_id,tenant_id=tenant,owner=user,conversation_id=conversation_id,space_id=space_id,query=query))
             self.domain.audit(s,tenant,user,'message.ask',message_id)
         try:

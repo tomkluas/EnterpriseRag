@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, nextTick, ref } from 'vue'
 // 原生模态 dialog 负责焦点约束，业务内容和行为由插槽、事件接入。
-const props=defineProps({title:String,description:String,busy:Boolean,submitLabel:{default:'保存'},readonly:Boolean,danger:Boolean,returnFocus:Object})
+const props=defineProps({title:String,description:String,busy:Boolean,submitLabel:{default:'保存'},readonly:Boolean,danger:Boolean,returnFocus:Object,error:{type:String,default:''}})
 const emit=defineEmits(['close','submit'])
 const dialog=ref(null)
 let previousFocus=null
@@ -24,7 +24,16 @@ onUnmounted(()=>nextTick(()=>{if(previousFocus?.isConnected)previousFocus.focus(
     <form @submit.prevent="emit('submit')">
       <div class="dialog-heading"><div><h2 id="dialog-title">{{ title }}</h2><p id="dialog-description">{{ description }}</p></div><button type="button" class="dialog-close" aria-label="关闭弹框" :disabled="busy" @click="close">×</button></div>
       <div class="dialog-body"><slot /></div>
-      <div class="dialog-footer"><button type="button" class="secondary" :disabled="busy" @click="close">{{ readonly?'关闭':'取消' }}</button><button v-if="!readonly" class="primary" :class="{'danger-primary':danger}" :disabled="busy">{{ busy?'正在保存…':submitLabel }}</button></div>
+      <div class="dialog-footer">
+        <p v-if="error" class="error dialog-error" role="alert">{{ error }}</p>
+        <div class="dialog-actions"><button type="button" class="secondary" :disabled="busy" @click="close">{{ readonly?'关闭':'取消' }}</button><button v-if="!readonly" class="primary" :class="{'danger-primary':danger}" :disabled="busy">{{ busy?'正在保存…':submitLabel }}</button></div>
+      </div>
     </form>
   </dialog>
 </template>
+
+<style scoped>
+.dialog-footer { flex-wrap: wrap; align-items: center; }
+.dialog-error { flex: 1 0 100%; margin: 0; }
+.dialog-actions { margin-left: auto; display: flex; gap: 12px; }
+</style>

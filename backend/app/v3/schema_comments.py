@@ -11,6 +11,8 @@ TABLES = {
     'backends': '知识服务实例及验收结果', 'backend_bindings': '资料版本在知识服务中的索引副本',
     'jobs': '持久化后台任务与执行租约', 'backend_switches': '知识库底座切换与一致性快照',
     'conversations': '成员问答会话', 'messages': '问答消息、证据与处理明细',
+    'chat_projects': '项目问答配置与授权范围',
+    'code_projects': '可供问答项目绑定的代码项目，含各文件夹的仓库版本与目录范围',
     'audit': '业务操作审计记录', 'worker_pulses': '后台进程心跳',
     'metric_buckets': '按分钟聚合的运行阶段耗时', 'alert_states': '运行告警状态与通知重试记录',
     'organization_units': '公司组织架构部门树', 'roles': '租户内系统与业务角色',
@@ -44,6 +46,8 @@ COLUMNS = {
     'target': '目标知识服务实例标识', 'authz_revision': '准备切换时的权限修订号',
     'catalog_revision': '准备切换时的资料目录修订号', 'manifest': '切换需验证的资料版本清单',
     'title': '会话标题', 'conversation_id': '所属问答会话标识', 'query': '成员提问原文',
+    'project_id': '问答所属业务项目，空值代表原知识库会话', 'config': '项目数据源与角色绑定',
+    'revision': '项目配置修订号',
     'answer': '生成的回答正文', 'evidence': '回答引用的资料片段与定位信息',
     'dependencies': '回答依赖的历史资料标识', 'feedback': '成员对回答的反馈',
     'trace': '问答各阶段耗时与执行结果，不含密钥',
@@ -72,3 +76,4 @@ def apply_comments(metadata):
     metadata.tables['v3_credentials'].c.id.comment = '成员账号，与成员表对应'
     metadata.tables['v3_login_sessions'].c.id.comment = '登录令牌 SHA-256 摘要'
     metadata.tables['v3_login_throttles'].c.id.comment = '账号或来源地址的 SHA-256 摘要'
+    metadata.tables['v3_code_projects'].c.config.comment = '项目定位、仓库版本、允许读取的目录和可选项目文档'

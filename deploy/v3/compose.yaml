@@ -7,6 +7,9 @@ services:
       dockerfile: deploy/v3/Dockerfile
     image: ${V3_IMAGE:-enterpriserag-v3:local}
     env_file: ${V3_COMPOSE_ENV_FILE:-.env}
+    environment:
+      V3_LOG_DIR: /app/data-v3/logs
+    volumes: ["runtime-logs:/app/data-v3/logs", "code-repositories:/app/data-v3/code-repositories"]
     # 默认只绑定宿主机回环地址，由本机入口或另配代理访问。
     ports: ["127.0.0.1:18000:18000"]
     depends_on:
@@ -22,7 +25,9 @@ services:
   worker:
     image: ${V3_IMAGE:-enterpriserag-v3:local}
     env_file: ${V3_COMPOSE_ENV_FILE:-.env}
-    volumes: ["${V3_COMPOSE_ENV_FILE:-./.env}:/run/v3.env:ro"]
+    environment:
+      V3_LOG_DIR: /app/data-v3/logs
+    volumes: ["${V3_COMPOSE_ENV_FILE:-./.env}:/run/v3.env:ro", "runtime-logs:/app/data-v3/logs"]
     command: ["python", "-m", "app.v3.cli", "--env-file", "/run/v3.env", "worker"]
     depends_on:
       database: {condition: service_healthy}
@@ -52,3 +57,5 @@ services:
     restart: unless-stopped
 volumes:
   postgres-v3:
+  runtime-logs:
+  code-repositories:

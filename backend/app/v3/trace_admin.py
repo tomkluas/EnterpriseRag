@@ -8,6 +8,7 @@ from sqlalchemy import case, func, select
 
 from .domain import DomainError, one
 from .models import Conversation, Message
+from .projects import can_read_project_message, visible_project_trace
 
 
 # 仅接收有限数值，避免错误耗时或布尔值混入审计展示。
@@ -28,18 +29,29 @@ def _trace(raw):
     for step in raw.get('stages', []) if isinstance(raw.get('stages'), list) else []:
         if not isinstance(step, dict):
             continue
-        stages.append({'stage': _text(step.get('stage')), 'milliseconds': _number(step.get('milliseconds')),
-                       'outcome': _text(step.get('outcome'))})
+        stage = {'stage': _text(step.get('stage')), 'milliseconds': _number(step.get('milliseconds')),
+                 'outcome': _text(step.get('outcome'))}
+        if isinstance(step.get('binding'), str): stage['binding'] = step['binding']
+        stages.append(stage)
     failure = raw.get('failure')
-    return {'stages': stages, 'failure': {'code': _text(failure.get('code')),
-            'detail': _text(failure.get('detail'))} if isinstance(failure, dict) else None}
+    trace = {'stages': stages, 'failure': {'code': _text(failure.get('code')),
+             'detail': _text(failure.get('detail'))} if isinstance(failure, dict) else None}
+    if raw.get('project_id'):
+        route = raw.get('route')
+        trace.update(project_id=_text(raw.get('project_id')), outcome=_text(raw.get('outcome')))
+        if isinstance(route, dict):
+            selected = route.get('selected')
+            trace['route'] = {'method': _text(route.get('method')), 'reason': _text(route.get('reason')),
+                              'selected': [value for value in selected if value in ('knowledge', 'business_data', 'code', 'web_search', 'operations')]
+                              if isinstance(selected, list) else []}
+    return trace
 
 
 # 构造列表摘要，整体耗时取 request 阶段，不加载额外模型请求信息。
 def _item(message):
     trace = _trace(message.trace)
     return {'id': message.id, 'conversation_id': message.conversation_id, 'owner': message.owner,
-            'query': message.query, 'state': message.state, 'created_at': message.created_at,
+            'query': '项目问答' if message.project_id else message.query, 'state': message.state, 'created_at': message.created_at,
             'total_milliseconds': next((s['milliseconds'] for s in trace['stages'] if s['stage'] == 'request'), None),
             'failure': trace['failure'], 'has_feedback': bool(message.feedback)}
 
@@ -84,25 +96,32 @@ def trace_detail(domain, tenant, user, message_id):
         domain.require_permission(s, tenant, user, 'traces.view')
         message = one(s, Message, tenant, message_id)
         domain.audit(s, tenant, user, 'trace.view', message_id)
-        return _detail(message, tenant)
+        visible = not message.project_id or can_read_project_message(domain, s, tenant, user, message)
+        return _detail(message, tenant, visible, visible_project_trace(domain, s, tenant, user, message, visible=visible))
 
 
-def _detail(message, tenant):
+def _detail(message, tenant, visible=True, trace=None):
     """单条与会话审计共用白名单，避免新入口暴露额外存储字段。"""
     evidence = []
-    for entry in message.evidence or []:
+    for entry in (message.evidence or []) if visible else []:
         # 审计可跨成员读取，但仍不能跨租户；来源与定位仅输出白名单，排除内部连接字段。
         if not isinstance(entry, dict) or entry.get('tenant_id', tenant) != tenant:
             continue
-        item = {key: entry[key] for key in ('document_id', 'version_id', 'chunk_id', 'content', 'score', 'locator_level')
+        item = {key: entry[key] for key in ('document_id', 'version_id', 'chunk_id', 'content', 'score', 'locator_level',
+                                           'kind', 'title', 'record_id', 'updated_at', 'queried_at', 'repository',
+                                           'commit', 'path', 'line', 'end_line', 'code_relation', 'url', 'log_source',
+                                           'snapshot', 'log_timestamp')
                 if key in entry and isinstance(entry[key], (str, int, float))}
         locator = entry.get('locator')
         item['locator'] = {key: locator[key] for key in ('type', 'page', 'page_number', 'block', 'sheet', 'row', 'row_start', 'row_end',
                                                       'column', 'paragraph', 'section', 'title', 'start', 'end', 'partial', 'position')
                            if key in locator and isinstance(locator[key], (str, int, float))} if isinstance(locator, dict) else {}
         evidence.append(item)
-    return {**_item(message), 'answer': message.answer, 'feedback': message.feedback,
-            'evidence': evidence, 'trace': _trace(message.trace)}
+    summary = _item(message)
+    if visible: summary['query'] = message.query
+    return {**summary, 'answer': message.answer if visible else '相关资料权限已变化，回答已隐藏',
+            'feedback': message.feedback if visible else '',
+            'evidence': evidence, 'trace': _trace(message.trace if trace is None else trace)}
 
 
 def _pagination(page, page_size):
@@ -119,7 +138,8 @@ def _message_filters(tenant, query='', owner='', state='', start=None, end=None)
         raise DomainError('问答状态无效', 400)
     filters = [Message.tenant_id == tenant]
     if query.strip():
-        filters.append(Message.query.contains(query.strip(), autoescape=True))
+        # 避免借助关键词命中反推无权读取的项目原始提问。
+        filters.extend((Message.project_id == '', Message.query.contains(query.strip(), autoescape=True)))
     if owner.strip():
         filters.append(Message.owner == owner.strip())
     if state:
@@ -154,21 +174,21 @@ def list_conversations(domain, tenant, user, *, page=1, page_size=20, query='', 
         matched = (select(Message.conversation_id, Message.owner, func.count().label('matching_messages'))
                    .where(*filters).group_by(Message.conversation_id, Message.owner).subquery())
         # 除租户外同时核对所有者；历史异常记录不能借用另一个成员的会话 ID 混入上下文。
-        grouped = (select(Conversation.id, Conversation.owner, Conversation.title,
+        grouped = (select(Conversation.id, Conversation.owner, Conversation.title, Conversation.project_id,
                           func.min(Message.created_at).label('first_at'), func.max(Message.created_at).label('last_at'),
                           func.count().label('message_count'), *_state_counts(), matched.c.matching_messages)
                    .join(Message, (Message.tenant_id == Conversation.tenant_id) &
                          (Message.conversation_id == Conversation.id) & (Message.owner == Conversation.owner))
                    .join(matched, (matched.c.conversation_id == Conversation.id) & (matched.c.owner == Conversation.owner))
                    .where(Conversation.tenant_id == tenant)
-                   .group_by(Conversation.id, Conversation.owner, Conversation.title, matched.c.matching_messages).subquery())
+                   .group_by(Conversation.id, Conversation.owner, Conversation.title, Conversation.project_id, matched.c.matching_messages).subquery())
         # 汇总覆盖筛选命中的全部会话；匹配消息数独立于完整上下文消息数，界面明确区分两者。
         fields = {'messages': 'message_count', 'matching_messages': 'matching_messages', 'completed': 'completed',
                   'failed': 'failed', 'processing': 'processing', 'with_feedback': 'with_feedback'}
         summary = dict(s.execute(select(func.count().label('conversations'), *[
             func.coalesce(func.sum(grouped.c[column]), 0).label(key) for key, column in fields.items()])).mappings().one())
         first_query = (select(Message.query).where(Message.tenant_id == tenant, Message.conversation_id == grouped.c.id,
-                                                  Message.owner == grouped.c.owner)
+                                                  Message.owner == grouped.c.owner, grouped.c.project_id == '')
                        .order_by(Message.created_at, Message.id).limit(1).correlate(grouped).scalar_subquery())
         records = s.execute(select(grouped, first_query.label('first_query'))
                             .order_by(grouped.c.last_at.desc(), grouped.c.id.desc())
@@ -176,7 +196,8 @@ def list_conversations(domain, tenant, user, *, page=1, page_size=20, query='', 
         items = []
         for record in records:
             item = dict(record)
-            item['title'] = _title(item['title'], item.pop('first_query'))
+            first = item.pop('first_query')
+            item['title'] = '项目问答' if item['project_id'] else _title(item['title'], first)
             items.append(item)
         return {'items': items, 'total': summary['conversations'], 'page': page, 'page_size': page_size, 'summary': summary}
 
@@ -190,13 +211,17 @@ def conversation_detail(domain, tenant, user, conversation_id, *, page=1, page_s
         filters = [Message.tenant_id == tenant, Message.conversation_id == conversation.id, Message.owner == conversation.owner]
         stats = dict(s.execute(select(func.count().label('total'), func.min(Message.created_at).label('first_at'),
                                       func.max(Message.created_at).label('last_at'), *_state_counts()).where(*filters)).mappings().one())
-        first_query = s.scalar(select(Message.query).where(*filters).order_by(Message.created_at, Message.id).limit(1))
+        first_query = None if conversation.project_id else s.scalar(
+            select(Message.query).where(*filters).order_by(Message.created_at, Message.id).limit(1))
         messages = s.scalars(select(Message).where(*filters).order_by(Message.created_at, Message.id)
                              .offset((page - 1) * page_size).limit(page_size)).all()
         # 不把列表的关键词/状态筛选带入详情，否则追问会失去它依赖的前文；返回字段仍复用白名单。
         items = []
         for message in messages:
-            items.append(_detail(message, tenant))
+            visible = not message.project_id or can_read_project_message(domain, s, tenant, user, message)
+            items.append(_detail(message, tenant, visible,
+                                 visible_project_trace(domain, s, tenant, user, message, visible=visible)))
             domain.audit(s, tenant, user, 'trace.view', message.id)
-        return {'id': conversation.id, 'owner': conversation.owner, 'title': _title(conversation.title, first_query),
+        title = '项目问答' if conversation.project_id else _title(conversation.title, first_query)
+        return {'id': conversation.id, 'owner': conversation.owner, 'title': title,
                 **stats, 'page': page, 'page_size': page_size, 'items': items}

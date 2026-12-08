@@ -6,7 +6,7 @@ import './documents-workspace.css'
 
 // 父组件提供知识库和身份，本组件维护资料列表、筛选与操作弹框。
 const props = defineProps({ spaces: { type: Array, default: () => [] }, selected: { type: String, default: '' }, me: { type: Object, default: () => ({}) } })
-const emit = defineEmits(['select-space', 'refresh-spaces', 'notice'])
+const emit = defineEmits(['select-space', 'refresh-spaces', 'space-renamed', 'notice'])
 const documents = ref([]), loading = ref(false), busy = ref(false), error = ref(''), search = ref(''), filter = ref('all'), detailId = ref('')
 const dialog = ref(null), dialogError = ref(''), selectedFile = ref(null), spaceName = ref(''), roleOptions = ref([]), roleSearch = ref('')
 const grantsLoaded = ref(false)
@@ -20,7 +20,7 @@ const visibleDocuments = computed(() => documents.value.filter(d => {
 }))
 const visibleRoles = computed(() => roleOptions.value.filter(r => r.label.toLocaleLowerCase().includes(roleSearch.value.trim().toLocaleLowerCase())))
 const states = { received: '已接收', queued: '等待处理', running: '处理中', backend_processing: '建立索引', ready: '可发布', published: '已发布', failed: '失败', completed: '已完成', needs_reconciliation: '待人工对账', delete_requested: '等待清理确认', cancelled: '已取消' }
-const dialogTitle = computed(() => ({ create: '新建知识库', upload: '上传资料', version: '上传新版本', grant: '资料角色授权', spaceGrant: '知识库默认角色授权', withdraw: '撤回资料', cancel: '取消失败草稿', publish: '发布版本' })[dialog.value?.kind])
+const dialogTitle = computed(() => ({ create: '新建知识库', rename: '知识库改名', upload: '上传资料', version: '上传新版本', grant: '资料角色授权', spaceGrant: '知识库默认角色授权', withdraw: '撤回资料', cancel: '取消失败草稿', publish: '发布版本' })[dialog.value?.kind])
 const dialogDescription = computed(() => ['create'].includes(dialog.value?.kind) ? '创建后可在“默认角色授权”中调整阅读规则。' : dialog.value?.item?.name || activeSpace.value?.name || '')
 // 每次加载递增代次并取消旧请求，防止已返回但未应用的旧响应覆盖新列表。
 let generation = 0, controller = null, disposed = false
@@ -59,6 +59,7 @@ function open(kind, item = null, version = null) {
   if (busy.value) return
   // 把触发时的知识库固定在弹框里，提交时据此检查是否已经切库。
   dialogError.value = ''; selectedFile.value = null; spaceName.value = ''; roleSearch.value = ''
+  if (kind === 'rename') spaceName.value = item.name
   dialog.value = { kind, item, version, spaceId: props.selected, opener: document.activeElement }
 }
 function close() { if (!busy.value) { dialog.value = null; selectedFile.value = null; dialogError.value = '' } }
@@ -94,6 +95,11 @@ async function submit() {
       if (!canCreate.value || !spaceName.value.trim()) throw new Error('请填写知识库名称')
       const result = await api('/spaces', { method: 'POST', body: { name: spaceName.value.trim() } })
       emit('refresh-spaces'); emit('select-space', result.id); message = '知识库已创建，可继续设置默认角色授权。'
+    } else if (kind === 'rename') {
+      if (!item.can_manage || !spaceName.value.trim()) throw new Error('请填写知识库名称')
+      const result = await api(`/spaces/${pathId(spaceId)}`, { method: 'PATCH', body: { name: spaceName.value.trim() } })
+      if (!disposed) emit('space-renamed', result)
+      message = '知识库名称已更新。'
     } else if (kind === 'upload' || kind === 'version') {
       if (!activeSpace.value?.can_manage || spaceId !== props.selected || (item && !item.can_manage)) throw new Error('当前没有上传权限，请刷新后重试')
       if (!selectedFile.value) throw new Error('请先选择文件')
@@ -123,7 +129,7 @@ async function submit() {
     if (disposed) return
     if (dialog.value === current) { dialog.value = null; selectedFile.value = null }
     emit('notice', message)
-    if (spaceId === props.selected && kind !== 'create') await load(spaceId)
+    if (spaceId === props.selected && kind !== 'create' && kind !== 'rename') await load(spaceId)
   } catch (e) { if (dialog.value === current) dialogError.value = e.message }
   finally { busy.value = false }
 }
@@ -147,7 +153,7 @@ async function getSource(doc, version) {
       </aside>
       <div class="dw-main">
         <template v-if="activeSpace">
-          <div class="dw-summary"><div><h2>{{ activeSpace.name }}</h2><p>{{ documents.length }} 份可访问资料<span v-if="!activeSpace.can_manage"> · 仅展示有权阅读的已发布内容</span></p></div><div class="dw-actions"><button v-if="activeSpace.can_manage" class="secondary" :disabled="busy" @click="grants('spaceGrant', activeSpace)">默认角色授权</button><button v-if="activeSpace.can_manage" class="primary" :disabled="busy" @click="open('upload')">上传资料</button></div></div>
+          <div class="dw-summary"><div><h2>{{ activeSpace.name }}</h2><p>{{ documents.length }} 份可访问资料<span v-if="!activeSpace.can_manage"> · 仅展示有权阅读的已发布内容</span></p></div><div class="dw-actions" v-if="activeSpace.can_manage"><button class="secondary" :disabled="busy" @click="open('rename', activeSpace)">改名</button><button class="secondary" :disabled="busy" @click="grants('spaceGrant', activeSpace)">默认角色授权</button><button class="primary" :disabled="busy" @click="open('upload')">上传资料</button></div></div>
           <div class="dw-filters"><label>搜索资料<input v-model="search" type="search" placeholder="输入文件名"></label><label>发布与处理状态<select v-model="filter"><option value="all">全部状态</option><option value="published">已有发布版本</option><option value="unpublished">尚未发布</option><option value="ready">最新版本可发布</option><option value="failed">最新版本失败</option></select></label><span class="dw-result" aria-live="polite">{{ visibleDocuments.length }} 份资料</span></div>
           <p v-if="error" class="error" role="alert">{{ error }} <button class="text-button" :disabled="loading || busy" @click="load()">重试</button></p>
           <p v-if="loading" class="dw-empty" role="status">正在读取资料…</p>
@@ -161,9 +167,10 @@ async function getSource(doc, version) {
       </div>
     </div>
     <!-- 变更先在弹框确认，上传、处理与发布保持为分开的步骤。 -->
-    <AppDialog v-if="dialog" :key="dialog.kind + (dialog.item?.id || '')" :title="dialogTitle" :description="dialogDescription" :busy="busy" :return-focus="dialog.opener" :danger="dialog.kind === 'withdraw'" :submit-label="({create:'创建知识库', upload:'上传资料', version:'上传新版本', grant:'保存角色授权', spaceGrant:'保存默认授权', withdraw:'确认撤回', cancel:'确认取消草稿', publish:'发布此版本'})[dialog.kind]" @close="close" @submit="submit">
+    <AppDialog v-if="dialog" :key="dialog.kind + (dialog.item?.id || '')" :title="dialogTitle" :description="dialogDescription" :busy="busy" :return-focus="dialog.opener" :danger="dialog.kind === 'withdraw'" :submit-label="({create:'创建知识库', rename:'保存名称', upload:'上传资料', version:'上传新版本', grant:'保存角色授权', spaceGrant:'保存默认授权', withdraw:'确认撤回', cancel:'确认取消草稿', publish:'发布此版本'})[dialog.kind]" @close="close" @submit="submit">
       <p v-if="dialogError" class="error" role="alert">{{ dialogError }}</p>
       <label v-if="dialog.kind === 'create'">知识库名称<input v-model="spaceName" required maxlength="128" placeholder="例如：售后服务制度" :disabled="busy"><small>默认采用你当前所属角色作为阅读范围。</small></label>
+      <label v-if="dialog.kind === 'rename'">知识库名称<input v-model="spaceName" required maxlength="180" :disabled="busy"></label>
       <template v-if="dialog.kind === 'upload' || dialog.kind === 'version'"><p v-if="dialog.kind === 'version'">为“{{ dialog.item.name }}”添加新版本。原发布版本继续生效。</p><label>选择文件<input type="file" required :disabled="busy" :accept="activeSpace?.allowed_formats?.join(',') || '.pdf,.docx,.xlsx,.txt,.md'" @change="selectedFile = $event.target.files?.[0] || null"><small>支持 {{ activeSpace?.allowed_formats?.join('、') || 'PDF、Word、Excel、TXT、Markdown' }}，单文件最大 50 MiB。</small></label><p v-if="selectedFile" class="dw-hint">{{ selectedFile.name }}（{{ (selectedFile.size / 1024 / 1024).toFixed(2) }} MiB）</p></template>
       <template v-if="dialog.kind === 'grant' || dialog.kind === 'spaceGrant'">
         <p class="dw-grant-note">阅读权限按角色分配。一个成员属于多个角色时，任何角色的明确禁止都会优先于允许。停用角色不授予阅读权限。</p>

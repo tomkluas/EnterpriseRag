@@ -6,8 +6,12 @@
 .conversation-list .conversation-row .conversation-delete{width:28px;flex-shrink:0;padding:6px 4px;margin:0;font-size:18px;color:#819198;text-align:center}
 .conversation-list .conversation-row .conversation-delete:hover{background:#fbe9e6;color:#a3473e}
 .chat-workspace{height:100vh;height:100dvh;min-height:0;overflow:hidden}
-.chat-workspace .main-pane{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.chat-workspace header,.chat-workspace .banner{flex-shrink:0}
+.chat-workspace .main-pane{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;margin-right:280px;width:calc(100% - 235px - 280px)}
+.conversation-rail{position:fixed;top:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;width:280px;padding:22px 12px 16px;background:#fff;border-left:1px solid #e2e9ec}
+.conversation-rail-head{padding:0 8px 12px;color:#243c45;font-size:14px}
+.conversation-rail .conversation-list{flex:1 1 auto;min-height:0;margin:0;padding:0;border:0;overflow:auto}
+.conversation-empty{margin:8px 10px;color:#8a9ca5;font-size:12px}
+.chat-workspace .banner{flex-shrink:0}
 .chat-workspace .banner{max-height:18vh;overflow:auto}
 .chat-workspace .chat-page{flex:1;min-height:0;width:100%;overflow:hidden;padding-bottom:max(12px,env(safe-area-inset-bottom));}
 .chat-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none}
@@ -19,9 +23,36 @@
 .chat-scroll-controls{height:32px;flex-shrink:0;display:flex;justify-content:center;align-items:center}
 .chat-workspace .composer{flex-shrink:0;margin-top:0}
 .chat-workspace .composer textarea{display:block;max-height:25dvh;min-height:48px;overflow-y:auto}
+.composer-toolbar,.composer-actions{display:flex;align-items:center;gap:8px}
+.composer-toolbar{justify-content:space-between;flex-wrap:wrap}
+.composer-toolbar>span{font-size:11px;color:var(--muted,#625f65)}
+.composer-actions{margin-left:auto;min-width:0;max-width:100%}
+.composer-actions button{flex-shrink:0}
+.composer-actions .composer-space{flex-shrink:1;min-width:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ask-kind{display:flex;flex-shrink:0;padding:2px;gap:2px;background:#eff4f6;border-radius:6px}
+.ask-kind button{background:transparent;color:#617c86;padding:6px 10px;border-radius:4px;font-size:12px}
+.ask-kind button.chosen{background:#fff;color:#176575;box-shadow:0 1px 3px #214a5918}
+.chat-empty .primary{margin-top:8px}
 .chat-workspace .chat-footnote{flex-shrink:0;margin:8px 0 0}
+.chat-mobile-conversations{display:none}
+.project-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.project-list .project-entry{display:grid;gap:6px;text-align:left;padding:16px;overflow-wrap:anywhere}
+.project-entry small,.project-chat-heading small{color:var(--muted)}
+.project-chat-heading{flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px 16px;flex-wrap:wrap;padding:16px 0 8px;overflow-wrap:anywhere}
+.project-chat-heading small{margin-top:4px}
+.chat-workspace .source-drawer{right:280px}
+@media(max-width:950px){
+  .conversation-rail{width:220px}
+  .chat-workspace .main-pane{margin-right:220px;width:calc(100% - 190px - 220px)}
+  .chat-workspace .source-drawer{right:220px}
+}
 @media(max-width:650px){
-  .chat-workspace .chat-page{min-height:0}
+  .conversation-rail{display:none}
+  .chat-workspace .main-pane{margin-right:0;width:calc(100% - 65px)}
+  .chat-workspace .source-drawer{right:0}
+  .chat-mobile-conversations{display:flex;align-items:center;gap:8px;padding:8px 0;flex-shrink:0}
+  .chat-mobile-conversations select{flex:1;min-width:0;width:100%;text-overflow:ellipsis}
+  .chat-mobile-conversations button{white-space:nowrap;flex-shrink:0}
   .chat-scroll .chat-empty{min-height:100%}
   .chat-workspace .banner{font-size:11px;margin-top:8px;padding:7px 10px}
   .chat-workspace .composer{padding:10px 12px}

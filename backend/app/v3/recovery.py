@@ -176,6 +176,10 @@ def restore_tenant(db, tenant_id: str, bundle, original_destination) -> dict:
             rows.setdefault(name, [])
     rows.setdefault('v3_credentials', [])
     for name in ('v3_roles','v3_user_roles','v3_organization_units'):rows.setdefault(name,[])
+    rows.setdefault('v3_chat_projects', [])
+    rows.setdefault('v3_code_projects', [])
+    for row in rows.get('v3_conversations', []):
+        row.setdefault('project_id', '')
     for row in rows.get('v3_tenants',[]):
         row.setdefault('name','企业');row.setdefault('active',True);row.setdefault('access_version',0)
     for row in rows.get('v3_users',[]):
@@ -183,6 +187,7 @@ def restore_tenant(db, tenant_id: str, bundle, original_destination) -> dict:
     for row in rows.get('v3_documents',[]):row.setdefault('inherit_permissions',True)
     for row in rows.get(Message.__tablename__, []):
         row.setdefault('trace', {})
+        row.setdefault('project_id', '')
     for row in rows.get(Job.__tablename__, []):
         if 'created_at' in TABLES[Job.__tablename__].c:
             row.setdefault('created_at', 0)

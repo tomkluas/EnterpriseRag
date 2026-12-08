@@ -7,7 +7,7 @@ const pages=computed(()=>Math.max(1,Math.ceil(result.value.total/pageSize.value)
 let controller=null,poller=null,disposed=false,request=0
 // 自动刷新沿用已经提交的筛选条件，不在输入过程中触发新的搜索。
 let applied={query:'',category:''}
-const groups={document:'资料',space:'知识库',backend:'知识底座',job:'任务',conversation:'会话',message:'问答',trace:'问答审计',user:'成员与登录',role:'角色',organization:'组织',tenant:'企业',original:'原件维护'}
+const groups={document:'资料',space:'知识库',backend:'知识底座',job:'任务',conversation:'会话',message:'问答',trace:'问答审计',logs:'运行日志',user:'成员与登录',role:'角色',organization:'组织',tenant:'企业',original:'原件维护'}
 async function load(reset=false,target=page.value){
  if(reset){applied={query:search.value.trim(),category:category.value};target=1}
  controller?.abort();controller=new AbortController();const current=++request

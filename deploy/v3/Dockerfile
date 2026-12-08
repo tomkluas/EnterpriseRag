@@ -12,6 +12,8 @@ FROM python:3.11-slim@sha256:673719e071ecf27434fd2635bbd8d00f49f4fdd81f243143438
 WORKDIR /app
 COPY backend/requirements-v3.lock ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt && useradd -m -u 10001 rag
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /app/data-v3/logs /app/data-v3/code-repositories && chown 10001:10001 /app/data-v3/logs /app/data-v3/code-repositories
 COPY backend/app ./app
 # 后端通过 V3_FRONTEND_DIR 查找同一镜像内的前端构建产物。
 COPY --from=frontend /build/dist /app/frontend

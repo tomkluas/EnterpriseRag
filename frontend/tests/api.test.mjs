@@ -1,8 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { api, setToken, hasToken, loadSession } from '../src/lib/api.js'
+import { api, failureMessage, setToken, hasToken, loadSession, createConversation } from '../src/lib/api.js'
 
 // 模拟冲突响应，验证弹框需要的关联对象不会被通用请求层丢弃。
+test('validation errors name the rejected field instead of only the status',()=>{
+  assert.equal(failureMessage({detail:[{loc:['body','folders'],msg:'Extra inputs are not permitted',type:'extra_forbidden'}]},422),'folders：Extra inputs are not permitted')
+  assert.equal(failureMessage({detail:'请选择分支或标签'},400),'请选择分支或标签')
+})
+
 test('role deletion errors retain structured references for the dialog',async()=>{
   const original=globalThis.fetch
   const references=[{type:'member',id:'employee',name:'张三',rules:[]}]
@@ -47,20 +52,39 @@ test('restoring a session reloads current permissions and only requests allowed 
   const original=globalThis.fetch
   const paths=[]
   const me={id:'employee',permissions:['knowledge.read']}
+  const projects=[{id:'refund',name:'售后助手'}]
   globalThis.fetch=async url=>{
     paths.push(url)
-    return new Response(JSON.stringify(url.endsWith('/me')?me:[]))
+    return new Response(JSON.stringify(url.endsWith('/me')?me:url.endsWith('/projects')?projects:[]))
   }
   try {
     setToken('v3s_current')
     const session=await loadSession()
     assert.deepEqual(session.me,me)
     assert.deepEqual(session.backends,[])
-    assert.deepEqual(paths.sort(),['/api/v3/conversations','/api/v3/me','/api/v3/spaces'])
+    assert.deepEqual(session.projects,projects)
+    assert.deepEqual(paths.sort(),['/api/v3/conversations','/api/v3/me','/api/v3/projects','/api/v3/spaces'])
     paths.length=0;me.permissions.push('system.manage')
     await loadSession()
     assert.ok(paths.includes('/api/v3/backends'))
   }finally{setToken('');globalThis.fetch=original}
+})
+
+test('project conversation posts a fixed project ID and legacy creation omits the body',async()=>{
+  const original=globalThis.fetch
+  const requests=[]
+  globalThis.fetch=async(url,options)=>{
+    requests.push([url,options.method,options.body])
+    return new Response('{"id":"created"}')
+  }
+  try {
+    assert.equal(await createConversation('refund'),'created')
+    assert.equal(await createConversation(),'created')
+    assert.deepEqual(requests,[
+      ['/api/v3/conversations','POST','{"project_id":"refund"}'],
+      ['/api/v3/conversations','POST',undefined]
+    ])
+  }finally{globalThis.fetch=original}
 })
 
 test('expired or disabled sessions are cleared, temporary service failures retain the token',async()=>{

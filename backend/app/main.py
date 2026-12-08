@@ -14,6 +14,8 @@ from .v3.preflight import check_settings
 
 if os.getenv('V3_ENV_FILE'): load_dotenv(os.environ['V3_ENV_FILE'],override=False)
 settings=Settings.from_env()
+from .v3.runtime_logging import configure_runtime_logging
+configure_runtime_logging(settings.logs_dir,'api')
 if settings.database_url:
     if settings.mode!='development' and not check_settings(settings)['passed']:
         raise RuntimeError('生产配置预检失败；请按 docs/v3/production-configuration.md 修复独立 V3 配置。')

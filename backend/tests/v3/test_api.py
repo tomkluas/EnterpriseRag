@@ -10,6 +10,26 @@ from app.v3.domain import Domain
 
 
 class ApiTests(unittest.TestCase):
+    def test_knowledge_stream_renews_timeout_only_on_answer_progress(self):
+        import asyncio
+        from unittest.mock import patch
+        conv = self.domain.create_conversation('enterprise', 'admin')
+        route = f'/api/v3/conversations/{conv}/messages/stream'
+        for stall in (False, True):
+            async def answer(*args):
+                for _ in range(5):
+                    await asyncio.sleep(0.1)
+                    yield {'event': 'token', 'data': '正文'}
+                if stall:
+                    await asyncio.sleep(1)
+                yield {'event': 'done', 'data': {}}
+
+            with self.subTest(stall=stall), patch('app.v3.api.KNOWLEDGE_IDLE_SECONDS', 0.35), patch('app.v3.chat.service.ChatService.answer', answer):
+                response = self.client.post(route, headers=self.headers, json={'space_id':'test', 'query':'长回答'})
+                self.assertEqual(response.text.count('"event": "token"'), 5)
+                self.assertEqual('"event": "done"' in response.text, not stall)
+                self.assertEqual('长时间未收到新的回答内容' in response.text, stall)
+
     def test_operation_records_are_latest_first_and_include_useful_resources(self):
         from app.v3.models import Audit
         self.domain.create_space('enterprise','admin','操作记录知识库')

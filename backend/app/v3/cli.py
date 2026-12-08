@@ -37,6 +37,9 @@ def main():
     args=parser.parse_args();load_dotenv(args.env_file,override=False)
     # 显式加载指定配置且不覆盖进程环境，部署注入的秘密优先于本地配置文件。
     settings=Settings.from_env()
+    if __name__=='__main__' and args.command=='worker':
+        from .runtime_logging import configure_runtime_logging
+        configure_runtime_logging(settings.logs_dir,'worker')
     if args.command=='check-configuration':
         # 离线配置检查在创建数据库和存储对象前执行，不把可连接或运行验收作为检查结果。
         from .preflight import check_settings
